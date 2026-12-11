@@ -1,0 +1,279 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default-Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isWorkspaceOwner(workspaceId) {
+      return isSignedIn()
+        && isValidId(workspaceId)
+        && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
+        && get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid;
+    }
+
+    // Entity Validation Blueprints
+    function isValidWorkspace(data) {
+      return data.keys().hasAll([
+          'ownerId', 'businessName', 'category', 'email', 'phone',
+          'address', 'currency', 'openHour', 'closeHour', 'slotIntervalMinutes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'businessName', 'category', 'email', 'phone',
+          'address', 'currency', 'openHour', 'closeHour', 'slotIntervalMinutes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 120
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.email is string && data.email.size() <= 160
+        && data.phone is string && data.phone.size() <= 40
+        && data.address is string && data.address.size() <= 240
+        && data.currency is string && data.currency in ['USD', 'EUR', 'GBP', 'CAD', 'AUD']
+        && data.openHour is int && data.openHour >= 0 && data.openHour <= 22
+        && data.closeHour is int && data.closeHour >= 1 && data.closeHour <= 23 && data.closeHour > data.openHour
+        && data.slotIntervalMinutes is int && data.slotIntervalMinutes in [15, 30, 60]
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidService(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'category', 'durationMinutes', 'priceCents',
+          'description', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'category', 'durationMinutes', 'priceCents',
+          'description', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.durationMinutes is int && data.durationMinutes >= 5 && data.durationMinutes <= 480
+        && data.priceCents is int && data.priceCents >= 0 && data.priceCents <= 10000000
+        && data.description is string && data.description.size() <= 500
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClient(data) {
+      return data.keys().hasAll([
+          'ownerId', 'fullName', 'email', 'phone', 'notes',
+          'preferredService', 'totalBookings', 'totalSpentCents', 'lastVisitDate',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'fullName', 'email', 'phone', 'notes',
+          'preferredService', 'totalBookings', 'totalSpentCents', 'lastVisitDate',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && data.email is string && data.email.size() <= 160
+        && data.phone is string && data.phone.size() <= 40
+        && data.notes is string && data.notes.size() <= 1000
+        && data.preferredService is string && data.preferredService.size() <= 100
+        && data.totalBookings is int && data.totalBookings >= 0 && data.totalBookings <= 100000
+        && data.totalSpentCents is int && data.totalSpentCents >= 0 && data.totalSpentCents <= 1000000000
+        && data.lastVisitDate is string && data.lastVisitDate.size() <= 10 && data.lastVisitDate.matches('^(|\\d{4}-\\d{2}-\\d{2})$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'ownerId', 'clientId', 'clientName', 'serviceId', 'serviceName',
+          'date', 'startTime', 'durationMinutes', 'priceCents',
+          'status', 'paymentStatus', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'clientId', 'clientName', 'serviceId', 'serviceName',
+          'date', 'startTime', 'durationMinutes', 'priceCents',
+          'status', 'paymentStatus', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.clientId is string && isValidId(data.clientId)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 100
+        && data.serviceId is string && isValidId(data.serviceId)
+        && data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 100
+        && data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.startTime is string && data.startTime.size() == 5 && data.startTime.matches('^\\d{2}:\\d{2}$')
+        && data.durationMinutes is int && data.durationMinutes >= 5 && data.durationMinutes <= 480
+        && data.priceCents is int && data.priceCents >= 0 && data.priceCents <= 10000000
+        && data.status is string && data.status in ['pending', 'confirmed', 'completed', 'cancelled', 'no_show']
+        && data.paymentStatus is string && data.paymentStatus in ['unpaid', 'paid', 'refunded']
+        && data.notes is string && data.notes.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Workspaces Collection
+    match /workspaces/{workspaceId} {
+      allow get: if isSignedIn() && isValidId(workspaceId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(workspaceId)
+        && workspaceId == request.auth.uid
+        && isValidWorkspace(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(workspaceId)
+        && isValidWorkspace(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update Business Profile
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'businessName', 'category', 'email', 'phone', 'address', 'updatedAt'
+          ]) ||
+          // Action: Update Scheduling Hours & Preferences
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'currency', 'openHour', 'closeHour', 'slotIntervalMinutes', 'updatedAt'
+          ]) ||
+          // Action: Update Full Workspace Settings
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'businessName', 'category', 'email', 'phone', 'address',
+            'currency', 'openHour', 'closeHour', 'slotIntervalMinutes', 'updatedAt'
+          ])
+        );
+      allow delete: if isSignedIn() && isValidId(workspaceId) && existing().ownerId == request.auth.uid;
+
+      // Services Subcollection
+      match /services/{serviceId} {
+        allow get: if isValidId(serviceId) && isWorkspaceOwner(workspaceId);
+        allow list: if isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn()
+          && isValidId(serviceId)
+          && isValidService(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isWorkspaceOwner(workspaceId);
+        allow update: if isSignedIn()
+          && isValidId(serviceId)
+          && isValidService(incoming())
+          && isWorkspaceOwner(workspaceId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Toggle Service Active State
+            incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt']) ||
+            // Action: Edit Service Details
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'category', 'durationMinutes', 'priceCents', 'description', 'active', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(serviceId) && isWorkspaceOwner(workspaceId);
+      }
+
+      // Clients Subcollection
+      match /clients/{clientId} {
+        allow get: if isValidId(clientId) && isWorkspaceOwner(workspaceId);
+        allow list: if isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn()
+          && isValidId(clientId)
+          && isValidClient(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isWorkspaceOwner(workspaceId);
+        allow update: if isSignedIn()
+          && isValidId(clientId)
+          && isValidClient(incoming())
+          && isWorkspaceOwner(workspaceId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Edit Client Profile & Notes
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'email', 'phone', 'notes', 'preferredService', 'updatedAt'
+            ]) ||
+            // Action: Sync Client Visit Totals
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalBookings', 'totalSpentCents', 'lastVisitDate', 'preferredService', 'updatedAt'
+            ]) ||
+            // Action: Full Client Update
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'email', 'phone', 'notes', 'preferredService',
+              'totalBookings', 'totalSpentCents', 'lastVisitDate', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(clientId) && isWorkspaceOwner(workspaceId);
+      }
+
+      // Bookings Subcollection
+      match /bookings/{bookingId} {
+        allow get: if isValidId(bookingId) && isWorkspaceOwner(workspaceId);
+        allow list: if isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn()
+          && isValidId(bookingId)
+          && isValidBooking(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isWorkspaceOwner(workspaceId)
+          && exists(/databases/$(database)/documents/workspaces/$(workspaceId)/clients/$(incoming().clientId))
+          && exists(/databases/$(database)/documents/workspaces/$(workspaceId)/services/$(incoming().serviceId));
+        allow update: if isSignedIn()
+          && isValidId(bookingId)
+          && isValidBooking(incoming())
+          && isWorkspaceOwner(workspaceId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Terminal Lock Override: Only unpaid completed bookings may record payment
+            (
+              existing().status == 'completed'
+              && existing().paymentStatus == 'unpaid'
+              && incoming().status == 'completed'
+              && incoming().paymentStatus in ['paid', 'refunded']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'updatedAt'])
+            ) ||
+            // Non-terminal active bookings
+            (
+              !(existing().status in ['completed', 'cancelled', 'no_show'])
+              && (
+                // Action: Update Status / Payment
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt']) ||
+                // Action: Reschedule Date / Time
+                incoming().diff(existing()).affectedKeys().hasOnly(['date', 'startTime', 'updatedAt']) ||
+                // Action: Edit Booking Details
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'clientId', 'clientName', 'serviceId', 'serviceName',
+                  'date', 'startTime', 'durationMinutes', 'priceCents',
+                  'status', 'paymentStatus', 'notes', 'updatedAt'
+                ])
+              )
+            )
+          );
+        allow delete: if isValidId(bookingId) && isWorkspaceOwner(workspaceId);
+      }
+    }
+  }
+}
